@@ -38,6 +38,7 @@ public class ConnectActivity extends AppCompatActivity implements DeviceService.
         tvSensor = findViewById(R.id.tvSensor);
         btnConnect = findViewById(R.id.btnConnect);
         btnStartSession = findViewById(R.id.btnStartSession);
+        Button btnManageProfiles = findViewById(R.id.btnManageProfiles);
 
         tvHint.setText("Join the \"" + DeviceService.WIFI_NAME
                 + "\" WiFi in your phone's settings, then tap Connect.");
@@ -51,6 +52,9 @@ public class ConnectActivity extends AppCompatActivity implements DeviceService.
         });
         btnStartSession.setOnClickListener(v ->
                 startActivity(new Intent(this, ProfilesActivity.class)));
+
+        btnManageProfiles.setOnClickListener(v ->
+                startActivity(new Intent(this, ProfileManagementActivity.class)));
     }
 
     @Override

@@ -36,6 +36,16 @@
         android:textColor="@color/bz_teal_dark" />
 
     <Button
+        android:id="@+id/btnClearSession"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="@color/bz_teal_light"
+        android:text="Clear Session"
+        android:textColor="@color/bz_teal_dark" />
+
+    <Button
         android:id="@+id/btnLeaderboard"
         android:layout_width="220dp"
         android:layout_height="wrap_content"

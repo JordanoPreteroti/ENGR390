@@ -15,7 +15,7 @@ import java.util.List;
 public class DatabaseHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "breathalyzer.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final String TABLE_PROFILES = "profiles";
     public static final String COL_ID = "id";
@@ -26,6 +26,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public static final String COL_LAST_TEST = "last_test_time";
     public static final String COL_POINTS = "points";
     public static final String COL_DRINKS = "drinks";
+    public static final String COL_IN_SESSION = "in_session";
 
     public static final String TABLE_READINGS = "readings";
     public static final String COL_PROFILE_ID = "profile_id";
@@ -62,7 +63,9 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 + COL_LAST_BAC + " REAL NOT NULL DEFAULT 0, "
                 + COL_LAST_TEST + " INTEGER NOT NULL DEFAULT 0, "
                 + COL_POINTS + " INTEGER NOT NULL DEFAULT 0, "
-                + COL_DRINKS + " INTEGER NOT NULL DEFAULT 0)");
+                + COL_DRINKS + " INTEGER NOT NULL DEFAULT 0, "
+                + COL_IN_SESSION + " INTEGER NOT NULL DEFAULT 1)");
+
 
         db.execSQL("CREATE TABLE " + TABLE_READINGS + " ("
                 + COL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -72,12 +75,14 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 + COL_TIME + " INTEGER NOT NULL)");
     }
 
+
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Fine during development; bump DB_VERSION after changing the tables.
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_READINGS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_PROFILES);
-        onCreate(db);
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE " + TABLE_PROFILES
+                    + " ADD COLUMN " + COL_IN_SESSION
+                    + " INTEGER NOT NULL DEFAULT 1");
+        }
     }
 
     // ---------- Profiles ----------
@@ -102,6 +107,90 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         );
     }
 
+    public long addSavedProfile(String name, double weightKg, String sex) {
+        ContentValues values = new ContentValues();
+
+        values.put(COL_NAME, name);
+        values.put(COL_WEIGHT, weightKg);
+        values.put(COL_SEX, sex);
+        values.put(COL_IN_SESSION, 0);
+
+        return getWritableDatabase().insert(
+                TABLE_PROFILES, null, values
+        );
+    }
+
+    public int updateProfile(long profileId, String name,
+                             double weightKg, String sex) {
+
+        ContentValues values = new ContentValues();
+
+        values.put(COL_NAME, name);
+        values.put(COL_WEIGHT, weightKg);
+        values.put(COL_SEX, sex);
+
+        return getWritableDatabase().update(
+                TABLE_PROFILES,
+                values,
+                COL_ID + " = ?",
+                new String[]{String.valueOf(profileId)}
+        );
+    }
+
+    public boolean addExistingToSession(long profileId) {
+        ContentValues values = new ContentValues();
+
+        values.put(COL_IN_SESSION, 1);
+        values.put(COL_POINTS, 0);
+        values.put(COL_DRINKS, 0);
+
+        int updated = getWritableDatabase().update(
+                TABLE_PROFILES,
+                values,
+                COL_ID + " = ? AND " + COL_IN_SESSION + " = 0",
+                new String[]{String.valueOf(profileId)}
+        );
+
+        return updated == 1;
+    }
+
+    public boolean removeFromSession(long profileId) {
+        ContentValues values = new ContentValues();
+
+        values.put(COL_IN_SESSION, 0);
+        values.put(COL_POINTS, 0);
+        values.put(COL_DRINKS, 0);
+
+        int updated = getWritableDatabase().update(
+                TABLE_PROFILES,
+                values,
+                COL_ID + " = ? AND " + COL_IN_SESSION + " = 1",
+                new String[]{String.valueOf(profileId)}
+        );
+
+        return updated == 1;
+    }
+
+    public void clearSession() {
+        SQLiteDatabase db = getWritableDatabase();
+
+        db.beginTransaction();
+        try {
+            ContentValues values = new ContentValues();
+
+            values.put(COL_IN_SESSION, 0);
+            values.put(COL_POINTS, 0);
+            values.put(COL_DRINKS, 0);
+
+            db.update(TABLE_PROFILES, values, null, null);
+
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+
 
     public List<Profile> getAllProfiles() {
         return queryProfiles(COL_NAME + " COLLATE NOCASE ASC");
@@ -110,6 +199,21 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     public List<Profile> getLeaderboard() {
         return queryProfiles(COL_POINTS + " DESC, " + COL_NAME + " COLLATE NOCASE ASC");
     }
+
+    public List<Profile> getSessionProfiles() {
+        return queryProfiles( COL_NAME + " COLLATE NOCASE ASC",COL_IN_SESSION + " = 1");
+    }
+
+    public List<Profile> getAvailableProfiles() {
+        return queryProfiles(
+                COL_NAME + " COLLATE NOCASE ASC",COL_IN_SESSION + " = 0");
+    }
+
+    public List<Profile> getSessionLeaderboard() {
+        return queryProfiles(
+                COL_POINTS + " DESC, " + COL_NAME + " COLLATE NOCASE ASC", COL_IN_SESSION + " = 1");
+    }
+
 
     public Profile getProfile(long id) {
         try (Cursor c = getReadableDatabase().query(TABLE_PROFILES, null,
@@ -161,10 +265,23 @@ public class DatabaseHelper extends SQLiteOpenHelper {
 
     // ---------- Helpers ----------
 
+
     private List<Profile> queryProfiles(String orderBy) {
+        return queryProfiles(orderBy, null);
+    }
+    private List<Profile> queryProfiles(
+            String orderBy, String selection) {
+
         List<Profile> list = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().query(TABLE_PROFILES, null,
-                null, null, null, null, orderBy)) {
+        try (Cursor c = getReadableDatabase().query(
+                TABLE_PROFILES,
+                null,
+                selection,
+                null,
+                null,
+                null,
+                orderBy)) {
+
             while (c.moveToNext()) {
                 list.add(fromCursor(c));
             }
