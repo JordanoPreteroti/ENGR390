@@ -181,6 +181,8 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             values.put(COL_IN_SESSION, 0);
             values.put(COL_POINTS, 0);
             values.put(COL_DRINKS, 0);
+            values.put(COL_LAST_BAC, 0.0);
+            values.put(COL_LAST_TEST, 0L);
 
             db.update(TABLE_PROFILES, values, null, null);
 
