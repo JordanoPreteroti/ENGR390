@@ -47,9 +47,11 @@ public class ProfilesActivity extends BaseActivity implements ProfileAdapter.Lis
 
         Button btnAdd = findViewById(R.id.btnAddProfile);
         Button btnLeaderboard = findViewById(R.id.btnLeaderboard);
-        btnAdd.setOnClickListener(v -> showAddProfileDialog());
+        Button btnClearSession = findViewById(R.id.btnClearSession);
+        btnAdd.setOnClickListener(v -> showAddProfileOptions());
         btnLeaderboard.setOnClickListener(v ->
                 startActivity(new Intent(this, LeaderboardActivity.class)));
+        btnClearSession.setOnClickListener(v -> confirmClearSession());
     }
 
     @Override
@@ -59,7 +61,7 @@ public class ProfilesActivity extends BaseActivity implements ProfileAdapter.Lis
     }
 
     private void refresh() {
-        List<Profile> profiles = db.getAllProfiles();
+        List<Profile> profiles = db.getSessionProfiles();
         adapter.setProfiles(profiles);
         tvEmpty.setVisibility(profiles.isEmpty() ? View.VISIBLE : View.GONE);
     }
@@ -158,8 +160,6 @@ public class ProfilesActivity extends BaseActivity implements ProfileAdapter.Lis
                 .show();
     }
 
-
-
     private void showAddProfileDialog() {
         View form = getLayoutInflater().inflate(R.layout.dialog_add_profile, null);
         EditText etName = form.findViewById(R.id.etName);
@@ -198,6 +198,72 @@ public class ProfilesActivity extends BaseActivity implements ProfileAdapter.Lis
                     refresh();
                 }));
         dialog.show();
+    }
+
+    private void showAddProfileOptions() {
+        String[] options = {"Create new profile", "Add existing profile"};
+
+        new AlertDialog.Builder(this)
+                .setTitle("Add profile")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        showAddProfileDialog();
+                    } else {
+                        showExistingProfilesDialog();
+                    }
+                })
+                .show();
+    }
+
+    private void showExistingProfilesDialog() {
+        List<Profile> available = db.getAvailableProfiles();
+
+        if (available.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Existing profiles")
+                    .setMessage("No saved profiles are available to add.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
+        String[] names = new String[available.size()];
+        boolean[] selected = new boolean[available.size()];
+
+        for (int i = 0; i < available.size(); i++) {
+            names[i] = available.get(i).getName();
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Add existing profiles")
+                .setMultiChoiceItems(names, null,
+                        (dialog, which, isChecked) -> {
+                            selected[which] = isChecked;
+                        })
+                .setPositiveButton("Add selected", (dialog, which) -> {
+                    for (int i = 0; i < available.size(); i++) {
+                        if (selected[i]) {
+                            db.addExistingToSession(
+                                    available.get(i).getId()
+                            );
+                        }
+                    }
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void confirmClearSession() {
+        new AlertDialog.Builder(this)
+                .setTitle("Clear current session?")
+                .setMessage("All participants will be removed from the current session. Their saved profiles and reading history will be kept.")
+                .setPositiveButton("Clear Session", (dialog, which) -> {
+                    db.clearSession();
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override

@@ -24,6 +24,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".view.ProfileManagementActivity"
+            android:exported="false" />
+
         <activity android:name=".view.ProfilesActivity" android:exported="false" />
         <activity android:name=".view.TestActivity" android:exported="false" />
         <activity android:name=".view.ResultActivity" android:exported="false" />

@@ -48,7 +48,7 @@ public class LeaderboardActivity extends AppCompatActivity {
     }
 
     private void refresh() {
-        List<Profile> profiles = db.getLeaderboard();
+        List<Profile> profiles = db.getSessionLeaderboard();
         adapter.setProfiles(profiles);
         tvEmpty.setVisibility(profiles.isEmpty() ? View.VISIBLE : View.GONE);
     }

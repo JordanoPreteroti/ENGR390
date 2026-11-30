@@ -60,4 +60,13 @@
         android:backgroundTint="@color/bz_button_tint"
         android:text="Start session"
         android:textColor="@android:color/white" />
+
+    <Button
+        android:id="@+id/btnManageProfiles"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:backgroundTint="@color/bz_teal_light"
+        android:text="Manage Profiles"
+        android:textColor="@color/bz_teal_dark" />
 </LinearLayout>
