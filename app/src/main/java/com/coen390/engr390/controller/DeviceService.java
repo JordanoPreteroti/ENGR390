@@ -36,17 +36,19 @@ public final class DeviceService {
      * true = generate fake readings (no ESP32 needed), false = poll the real device.
      * Remember to set this back to false before testing with the hardware.
      */
-    public static final boolean SIMULATE = true;
+    public static final boolean SIMULATE = false;
 
     // Must match the ESP32 sketch
     public static final String WIFI_NAME = "Breathalyzer-ESP32";
     private static final String DATA_URL = "http://192.168.4.1/data";
 
-    private static final long POLL_INTERVAL_MS = 500;
+    // Same rate as the ESP32 takes readings (READ_INTERVAL_MS in calibrated_file.ino),
+    // so no reading is missed during a breath test.
+    private static final long POLL_INTERVAL_MS = 200;
     private static final int TIMEOUT_MS = 2500;
 
     // Warm-up: the sensor is "ready" once the voltage stays steady for 10 s.
-    private static final int STABLE_SAMPLES = 20;       // 20 x 500 ms = 10 s
+    private static final int STABLE_SAMPLES = (int) (10_000 / POLL_INTERVAL_MS); // 10 s of readings
     private static final double STABLE_RANGE_V = 0.05;
 
     public enum State { DISCONNECTED, CONNECTING, WARMING_UP, READY }
@@ -222,10 +224,18 @@ public final class DeviceService {
         int raw = (int) (volts / 5.0 * 1023.0);
         double temp = 21.0 + random.nextDouble() * 0.5;
         double hum = 44.0 + random.nextDouble() * 2.0;
+
+        // Same formula as calibrated_file.ino, so the simulator behaves like the real device.
+        double denom = (1.0 + 0.015 * (temp - 20.0)) * (1.0 + 0.008 * (hum - 65.0));
         double rawBac = 0.67 * volts * 0.1;
+        double estBac = 0.67 * (Math.max(0.001, volts - 0.85) / denom) * 0.1;
+        if (rawBac < 0.075) {
+            rawBac = 0.0;
+            estBac = 0.0;
+        }
 
         handleLine(String.format(Locale.US, "%d,%.2f,%.4f,%.4f,%.1f,%.1f",
-                raw, volts, rawBac, rawBac, temp, hum));
+                raw, volts, rawBac, estBac, temp, hum));
     }
 
     private void handleLine(String line) {

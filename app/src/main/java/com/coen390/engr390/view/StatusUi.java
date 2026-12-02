@@ -61,6 +61,6 @@ public final class StatusUi {
     }
 
     public static String formatBac(double bac) {
-        return String.format(Locale.US, "%.2f%%", bac);
+        return String.format(Locale.US, "%.3f%%", bac);
     }
 }

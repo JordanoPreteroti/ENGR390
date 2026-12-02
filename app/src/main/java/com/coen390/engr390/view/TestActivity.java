@@ -17,18 +17,27 @@ import com.coen390.engr390.data.DatabaseHelper;
 import com.coen390.engr390.model.Profile;
 import com.coen390.engr390.model.Reading;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Screen (c): waits until the sensor is warm and back to clean air,
- * then records the peak reading during a 5-second blow.
+ * Screen (c): waits until the sensor is warm and back to clean air, then
+ * collects the estimated BAC sent by the ESP32 during the blow and a short
+ * analysis window after it, and reports the result chosen by BACController.
  */
 public class TestActivity extends BaseActivity implements DeviceService.Listener {
 
     public static final String EXTRA_PROFILE_ID = "profile_id";
 
     private static final long BLOW_MS = 5000;
+    /**
+     * The MQ-3 keeps rising for a few seconds after the user stops blowing,
+     * so readings are still collected during this window to catch the real peak.
+     */
+    private static final long ANALYZE_MS = 3000;
     private static final long TICK_MS = 50;
     /** Sensor must be within this much of its clean-air voltage before a new test. */
-    private static final double RECOVERY_MARGIN_V = 0.15;
+    private static final double RECOVERY_MARGIN_V = 0.7;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -42,9 +51,10 @@ public class TestActivity extends BaseActivity implements DeviceService.Listener
     private ProgressBar progressBlow;
     private Button btnStartTest;
 
-    private boolean blowing = false;
+    private boolean blowing = false; // true for the blow and the analysis window
     private long blowStart;
-    private Reading peak; // highest MQ-3 voltage seen during the blow
+    private final List<Double> deviceBacs = new ArrayList<>(); // estBAC from the ESP32
+    private Reading lastReading; // latest reading of the test, for temperature/humidity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,9 +106,8 @@ public class TestActivity extends BaseActivity implements DeviceService.Listener
     @Override
     public void onReading(Reading r) {
         if (blowing) {
-            if (peak == null || r.getVolts() > peak.getVolts()) {
-                peak = r;
-            }
+            deviceBacs.add(r.getDeviceEstBac());
+            lastReading = r;
         } else {
             updateReadiness(); // shows "Recovering" until the sensor clears
         }
@@ -135,7 +144,8 @@ public class TestActivity extends BaseActivity implements DeviceService.Listener
 
     private void startBlow() {
         blowing = true;
-        peak = null;
+        deviceBacs.clear();
+        lastReading = null;
         btnStartTest.setEnabled(false);
         tvState.setText("Blow");
         tvStateSub.setText("steady breath");
@@ -150,18 +160,23 @@ public class TestActivity extends BaseActivity implements DeviceService.Listener
         public void run() {
             long elapsed = SystemClock.uptimeMillis() - blowStart;
             progressBlow.setProgress((int) Math.min(100, elapsed * 100 / BLOW_MS));
-            if (elapsed >= BLOW_MS) {
+            if (elapsed >= BLOW_MS + ANALYZE_MS) {
                 finishBlow();
-            } else {
-                handler.postDelayed(this, TICK_MS);
+                return;
             }
+            if (elapsed >= BLOW_MS) {
+                tvState.setText("Analyzing");
+                tvStateSub.setText("you can stop blowing");
+                tvInstruction.setText("Reading the sensor...");
+            }
+            handler.postDelayed(this, TICK_MS);
         }
     };
 
     private void finishBlow() {
         blowing = false;
 
-        if (peak == null) {
+        if (deviceBacs.isEmpty() || lastReading == null) {
             Toast.makeText(this, "No data received from the device. Try again.",
                     Toast.LENGTH_LONG).show();
             progressBlow.setProgress(0);
@@ -170,15 +185,15 @@ public class TestActivity extends BaseActivity implements DeviceService.Listener
             return;
         }
 
-        double bac = BACController.estimateBac(peak.getVolts(), peak.getTempC(),
-                peak.getHumidity(), device.getBaselineVolts());
+        // The BAC is calculated on the ESP32; the app only picks the result.
+        double bac = BACController.resultFromSamples(deviceBacs);
         db.addReading(profile.getId(), bac, BACController.pointsFor(bac));
 
         Intent i = new Intent(this, ResultActivity.class);
         i.putExtra(ResultActivity.EXTRA_NAME, profile.getName());
         i.putExtra(ResultActivity.EXTRA_BAC, bac);
-        i.putExtra(ResultActivity.EXTRA_TEMP, peak.getTempC());
-        i.putExtra(ResultActivity.EXTRA_HUM, peak.getHumidity());
+        i.putExtra(ResultActivity.EXTRA_TEMP, lastReading.getTempC());
+        i.putExtra(ResultActivity.EXTRA_HUM, lastReading.getHumidity());
         startActivity(i);
         finish(); // so Back from the result goes to the profiles list
     }

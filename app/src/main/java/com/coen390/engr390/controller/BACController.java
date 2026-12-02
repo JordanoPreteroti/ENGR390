@@ -1,8 +1,12 @@
 package com.coen390.engr390.controller;
 
+import java.util.List;
+
 /**
- * All BAC calculations live here, so the formulas can change without
- * touching the screens (see Design Document 3.2 / 3.4).
+ * BAC logic used by the screens. The BAC estimate itself (voltage, baseline,
+ * temperature/humidity correction) is calculated on the ESP32 in
+ * calibrated_file.ino and sent to the app; this class turns those values into
+ * a test result, a driving status, the time until sober and leaderboard points.
  */
 public final class BACController {
 
@@ -16,28 +20,44 @@ public final class BACController {
 
     private BACController() { }
 
-    // Same constants as the ESP32 sketch so both sides agree.
-    private static final double STANDARD_TEMP = 20.0;   // °C
-    private static final double STANDARD_HUMID = 65.0;  // % RH
-    private static final double TEMP_COEFF = 0.015;
-    private static final double HUMID_COEFF = 0.008;
-    private static final double MGL_PER_VOLT = 0.67;    // TODO: replace with the SIM-1 curve fit
-    private static final double BAC_PER_MGL = 0.1;      // TODO: confirm (a 2100:1 ratio gives 0.21)
+    /** Highest BAC the app will display or store. */
+    public static final double MAX_BAC = 0.40;
+    /** Number of consecutive device readings averaged when choosing the result. */
+    public static final int SMOOTHING_WINDOW = 3;
 
     /**
-     * Estimates BAC from the MQ-3 voltage, corrected for temperature and humidity.
-     * The clean-air baseline measured after warm-up is subtracted, so a sober
-     * user reads 0.00 instead of a small positive value.
+     * Picks the test result from the estimated BAC values sent by the ESP32
+     * (calibrated_file.ino) during one breath test.
+     *
+     * The BAC itself is calculated once, on the device. This method only chooses
+     * which value to report: the highest average of SMOOTHING_WINDOW consecutive
+     * readings. Averaging stops a single noisy spike from deciding the result,
+     * which keeps repeated tests of the same sample consistent.
+     *
+     * @return the result in BAC %, between 0 and MAX_BAC, or 0 if there are no samples
      */
-    public static double estimateBac(double volts, double tempC, double humidity,
-                                     double baselineVolts) {
-        double tempFactor = 1.0 + TEMP_COEFF * (tempC - STANDARD_TEMP);
-        double humidFactor = 1.0 + HUMID_COEFF * (humidity - STANDARD_HUMID);
-        double corrected = (volts - Math.max(0.0, baselineVolts)) / (tempFactor * humidFactor);
-        if (corrected <= 0) {
+    public static double resultFromSamples(List<Double> deviceBacs) {
+        if (deviceBacs == null || deviceBacs.isEmpty()) {
             return 0.0;
         }
-        return Math.min(corrected * MGL_PER_VOLT * BAC_PER_MGL, 0.40);
+        int window = Math.min(SMOOTHING_WINDOW, deviceBacs.size());
+        double best = 0.0;
+        for (int i = 0; i + window <= deviceBacs.size(); i++) {
+            double sum = 0.0;
+            for (int j = i; j < i + window; j++) {
+                sum += clean(deviceBacs.get(j));
+            }
+            best = Math.max(best, sum / window);
+        }
+        return Math.min(best, MAX_BAC);
+    }
+
+    /** Treats missing, invalid or negative values from the device as 0. */
+    private static double clean(Double value) {
+        if (value == null || value.isNaN() || value.isInfinite() || value < 0) {
+            return 0.0;
+        }
+        return value;
     }
 
     public static Status getStatus(double bac) {

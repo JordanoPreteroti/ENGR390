@@ -5,88 +5,59 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/** BAC-1.4, BAC-2.3 and BAC-3.1: unit tests for BACController. */
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** Unit tests for BACController: result selection and BAC-3.1 thresholds. */
 public class BACControllerTest {
 
     private static final double DELTA = 1e-9;
 
-    // ---------- BAC-1.4: BAC calculator ----------
+    // ---------- Choosing the result from the ESP32's estimated BAC ----------
+    // The BAC formula and the temperature/humidity correction run on the ESP32
+    // (calibrated_file.ino); these tests cover how the app picks the result.
 
     @Test
-    public void cleanAir_givesZero() {
-        assertEquals(0.0, BACController.estimateBac(0.40, 20, 65, 0.40), DELTA);
+    public void noSamples_givesZero() {
+        assertEquals(0.0, BACController.resultFromSamples(Collections.emptyList()), DELTA);
+        assertEquals(0.0, BACController.resultFromSamples(null), DELTA);
     }
 
     @Test
-    public void voltageBelowBaseline_givesZero_notNegative() {
-        assertEquals(0.0, BACController.estimateBac(0.30, 20, 65, 0.40), DELTA);
+    public void cleanBreath_allZeros_givesZero() {
+        assertEquals(0.0, BACController.resultFromSamples(Arrays.asList(0.0, 0.0, 0.0, 0.0)), DELTA);
     }
 
     @Test
-    public void noBaselineYet_isTreatedAsZeroBaseline() {
-        double withNegative = BACController.estimateBac(1.0, 20, 65, -1);
-        double withZero = BACController.estimateBac(1.0, 20, 65, 0.0);
-        assertEquals(withZero, withNegative, DELTA);
-        assertTrue(withZero > 0);
+    public void result_isHighestAverageOfThreeConsecutiveReadings() {
+        // Windows: (0.02+0.06+0.08)/3, (0.06+0.08+0.07)/3 = 0.07, (0.08+0.07+0.03)/3
+        List<Double> samples = Arrays.asList(0.02, 0.06, 0.08, 0.07, 0.03);
+        assertEquals(0.07, BACController.resultFromSamples(samples), 1e-9);
     }
 
     @Test
-    public void higherVoltage_givesHigherBac() {
-        double low = BACController.estimateBac(1.0, 20, 65, 0.4);
-        double high = BACController.estimateBac(2.0, 20, 65, 0.4);
-        assertTrue(high > low);
+    public void singleSpike_doesNotDecideTheResult() {
+        List<Double> samples = Arrays.asList(0.05, 0.05, 0.30, 0.05, 0.05);
+        double result = BACController.resultFromSamples(samples);
+        assertTrue(result < 0.30);
+        assertEquals(0.40 / 3, result, 1e-9);
     }
 
     @Test
-    public void currentFormula_atStandardConditions() {
-        // (2.0 - 0.4) V x 0.67 mg/L per V x 0.1 = 0.1072. Update if the SIM-1 curve fit replaces it.
-        assertEquals(0.1072, BACController.estimateBac(2.0, 20, 65, 0.4), 1e-6);
+    public void fewerSamplesThanWindow_areAveraged() {
+        assertEquals(0.06, BACController.resultFromSamples(Arrays.asList(0.05, 0.07)), 1e-9);
+    }
+
+    @Test
+    public void invalidOrNegativeValues_countAsZero() {
+        List<Double> samples = Arrays.asList(-0.1, Double.NaN, 0.09, 0.09, 0.09);
+        assertEquals(0.09, BACController.resultFromSamples(samples), 1e-9);
     }
 
     @Test
     public void result_isCappedAt040() {
-        assertEquals(0.40, BACController.estimateBac(5.0, 0, 30, 0), DELTA);
-    }
-
-    // ---------- BAC-2.3: temperature / humidity correction ----------
-
-    @Test
-    public void sameSample_atTwoTemperatures_givesSameResult() {
-        // At 30 C the sensor output is 15 % higher for the same breath (factor 1.15).
-        double at20 = BACController.estimateBac(0.4 + 1.6, 20, 65, 0.4);
-        double at30 = BACController.estimateBac(0.4 + 1.6 * 1.15, 30, 65, 0.4);
-        assertEquals(at20, at30, 1e-6);
-    }
-
-    @Test
-    public void sameSample_atTwoHumidities_givesSameResult() {
-        // At 85 % RH the output is 16 % higher (factor 1 + 0.008 x 20 = 1.16).
-        double at65 = BACController.estimateBac(0.4 + 1.6, 20, 65, 0.4);
-        double at85 = BACController.estimateBac(0.4 + 1.6 * 1.16, 20, 85, 0.4);
-        assertEquals(at65, at85, 1e-6);
-    }
-
-    @Test
-    public void sameVoltage_isCorrectedDownWhenHotterOrMoreHumid() {
-        double standard = BACController.estimateBac(2.0, 20, 65, 0.4);
-        assertTrue(BACController.estimateBac(2.0, 35, 65, 0.4) < standard);
-        assertTrue(BACController.estimateBac(2.0, 20, 85, 0.4) < standard);
-        assertTrue(BACController.estimateBac(2.0, 5, 65, 0.4) > standard);
-    }
-
-    @Test
-    public void correction_worksAcrossFullRange_0to40C_30to85RH() {
-        for (int t = 0; t <= 40; t += 5) {
-            double previous = Double.MAX_VALUE;
-            for (int h = 30; h <= 85; h += 5) {
-                double bac = BACController.estimateBac(2.0, t, h, 0.4);
-                assertTrue("not finite at " + t + " C, " + h + " %RH",
-                        !Double.isNaN(bac) && !Double.isInfinite(bac));
-                assertTrue("negative at " + t + " C, " + h + " %RH", bac >= 0);
-                assertTrue("BAC should fall as humidity rises", bac <= previous);
-                previous = bac;
-            }
-        }
+        assertEquals(0.40, BACController.resultFromSamples(Arrays.asList(0.6, 0.6, 0.6)), DELTA);
     }
 
     // ---------- BAC-3.1: safe / caution / not-safe thresholds ----------
