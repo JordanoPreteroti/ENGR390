@@ -90,8 +90,8 @@ public class ConnectActivity extends AppCompatActivity implements DeviceService.
 
     @Override
     public void onReading(Reading r) {
-        tvLiveValues.setText(String.format(Locale.US, "MQ-3 %.2f V   %.1f °C   %.0f %% RH",
-                r.getVolts(), r.getTempC(), r.getHumidity()));
+        tvLiveValues.setText(String.format(Locale.US, "%.1f °C   %.0f %% RH",
+                r.getTempC(), r.getHumidity()));
     }
 
     @Override

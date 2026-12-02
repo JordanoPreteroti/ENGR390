@@ -203,7 +203,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
     }
 
     public List<Profile> getSessionProfiles() {
-        return queryProfiles( COL_NAME + " COLLATE NOCASE ASC",COL_IN_SESSION + " = 1");
+        return queryProfiles( COL_LAST_BAC + " ASC" ,COL_IN_SESSION + " = 1");
     }
 
     public List<Profile> getAvailableProfiles() {
